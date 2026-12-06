@@ -1,0 +1,25 @@
+{
+  "place": "none",
+  "title": "Gliff",
+  "focusable": true,
+  "overlay": { "kind": "dialog", "width": 600 },
+  "link_handlers": [
+    { "kind": "url", "pattern": "(?i)^gliff://" }
+  ],
+  "palette": [
+    {
+      "title": "Gliff: Open remote desktop",
+      "command": "mod.open",
+      "args": { "name": "gliff" },
+      "group": "Gliff",
+      "words": "remote desktop hyprland ssh screen"
+    },
+    {
+      "title": "Gliff: Open as tab",
+      "command": "tab.new",
+      "args": { "name": "Gliff", "mod": "gliff" },
+      "group": "Gliff",
+      "words": "remote desktop panel"
+    }
+  ]
+}

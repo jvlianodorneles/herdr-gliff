@@ -1,2 +1,68 @@
 # herdr-gliff
-Herdr mod to display Gliff instances
+
+A [Herdr](https://github.com/herdrdev/herdr-app) mod to launch, configure, and manage [Gliff](https://github.com/omacom/gliff) remote Hyprland desktop windows directly from your Herdr workspace.
+
+## Features
+
+- **Unified machine list:** Combines your Herdr machines (`hc machine ls`), Gliff's recent hosts (`~/.config/gliff/config.toml`), and `~/.ssh/config` (including `Include` files), plus quick-launch for the active Herdr space's remote machine.
+- **Native window management (Hyprland):** Lists running `gliff` windows with workspace tags, lets you **Focus** an existing window, **Close** it, or launch a **New** one.
+- **Isolated or shared sessions:** Launch with your normal `~/.config/gliff/config.toml` or toggle **Isolated** (`XDG_CONFIG_HOME` per host) so opening one host doesn't auto-reopen all previous Gliff tabs.
+- **Per-host launch options:** Remembers display mode (`Focused`, `Headless`, `Output`), video pipeline (`Auto`, `GPU`, `CPU`), clipboard sharing, release hotkey, and `--server-bin` per host.
+- **Version-aware CLI flags:** Inspects `gliff --help` and only exposes flags supported by your installed `gliff` version (e.g., `--show-local-pointer` on newer builds).
+- **Command Palette & `gliff://` link handler:** Adds `Gliff: Open remote desktop` and `Gliff: Open as tab` to the palette, and handles `gliff://user@host?headless=1&video=cpu` links clicked in terminals.
+
+## Requirements
+
+- Linux running **Hyprland** (falls back to `setsid -f` + `pgrep` if `hyprctl` is unavailable)
+- `gliff` installed locally (`omarchy pkg add gliff`) and `gliff-server` on remote machines
+- `herdr-app` (`0.1.20` or compatible)
+
+## Installation
+
+Copy `mods/gliff` into your Herdr app config directory:
+
+```sh
+mkdir -p ~/.config/herdr-app/mods
+cp -r mods/gliff ~/.config/herdr-app/mods/gliff
+```
+
+Verify the mod loads cleanly:
+
+```sh
+herdr-app check ~/.config/herdr-app/mods/gliff
+```
+
+### Optional: Global keyboard shortcut
+
+Add the shortcut from `keys.json` into `~/.config/herdr-app/keys.json`:
+
+```json
+{
+  "global": {
+    "ctrl-shift-g": "mod.open:gliff"
+  }
+}
+```
+
+### Optional: Terminal `gliff://` links
+
+Terminal link handlers only run in personal layouts. Clone the default layout first (`herdr-app do layout.clone --name main --as my-layout`) and add `"gliff"` to `link_handlers` at the root of `~/.config/herdr-app/layouts/my-layout.json`:
+
+```json
+{
+  "link_handlers": ["gliff"]
+}
+```
+
+Example terminal URLs:
+
+- `gliff://user@host`
+- `gliff://user@host?headless=1&video=cpu&isolated=1`
+- `gliff://devbox?output=DP-1&clipboard=0&release_hotkey=double-escape`
+
+## Development & Tests
+
+```sh
+node --test test/core.test.mjs
+herdr-app check ./mods/gliff
+```
