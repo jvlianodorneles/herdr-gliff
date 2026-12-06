@@ -17,7 +17,10 @@ Launch, configure, and focus [Gliff](https://github.com/omacom/gliff) remote Hyp
 
 ## How it behaves
 
-- **Keyboard navigation:** Typing filters the machines list in real time; `Up`/`Down` moves selection; `Enter` focuses a matching non-isolated Hyprland window or launches a new `gliff` window; `Esc` closes the dialog overlay (or blurs the input in tab mode).
+- **Two modes (`Launcher` vs `Session tab`):**
+  - **Launcher overlay (`mod.open:gliff`):** Lists all machines and running windows as described above. When opening a Herdr-registered machine (e.g., `omarchy-hp`), it also creates or reuses a `Gliff` space under that machine in the Herdr sidebar with a dedicated `Gliff` session tab (`props: { host, machine, label }`), cleaning up any unused initial shell tab when creating a brand-new space.
+  - **Machine session tab (`props.host` set):** Renders a full-size (`size_full()`, `surface`) session dashboard for that single machine with `Running`/`Not running` status badge, primary `Focus Gliff window` / `Open Gliff window` button, `New window` and `Close window` buttons, `All machines` button to reopen the launcher, active windows for that host, and per-host options expanded by default. Does not auto-launch `gliff` on tab mount/restore; only launches on explicit click or `Enter`.
+- **Keyboard navigation:** In launcher mode, typing filters the machines list in real time, `Up`/`Down` moves selection, `Enter` opens/focuses, and `Esc` closes the overlay. In session tab mode, `Enter` focuses or opens that machine's Gliff window.
 - **Non-blocking launch:** Launches `gliff` detached via `setsid -f` through `sh -c` with positional arguments (`$@`) and stdio redirected, so Herdr's UI never blocks waiting for the window to exit and both Lua Hyprland and classic Hyprland work identically.
 - **Hyprland window control:** Focuses and closes running `gliff` windows using `hyprctl dispatch` with Lua Hyprland syntax (`hl.dsp.focus`, `hl.dsp.window.close`) first and classic Hyprland (`focuswindow`, `closewindow`) fallback.
 - **Isolated vs shared config:** By default `gliff` shares `~/.config/gliff/config.toml` (which auto-reopens machines in `open = [...]`). Toggling `Isolated: On` sets `XDG_CONFIG_HOME=~/.cache/herdr-gliff/isolated/<slug>` so the new window opens only the chosen host.
@@ -28,7 +31,7 @@ Launch, configure, and focus [Gliff](https://github.com/omacom/gliff) remote Hyp
 ## Built from
 
 - **Files:** `mods/gliff/mod.json`, `mods/gliff/main.js`, `mods/gliff/gliff.js`, `mods/gliff/core.js`, `mods/gliff/link.js`, `mods/gliff/icons/monitor.svg`, and optional `keys.json` (`ctrl-shift-g` -> `mod.open:gliff`).
-- **Herdr APIs:** `exec`, `home`, `readTextFile`, `checking`, `spaces`, `theme`, `window`, `props`, `closeOverlay`, `notify`, `nextCommand`, `localStorage`, and `gpui-kit` / `gpui-base` (`View`, `div`, `svg`, `v_flex`, `h_flex`, `InputState`, `Input`).
+- **Herdr APIs:** `exec`, `home`, `readTextFile`, `checking`, `spaces`, `machines`, `panes`, `run`, `theme`, `window`, `props`, `closeOverlay`, `notify`, `nextCommand`, `localStorage`, and `gpui-kit` / `gpui-base` (`View`, `div`, `svg`, `v_flex`, `h_flex`, `InputState`, `Input`).
 - **External programs:** `gliff`, `gliff-server` (remote), `hc machine ls --json` (3s timeout), `hyprctl` (`version`, `clients -j`, `dispatch` for focus/close), `pgrep` (fallback), `mkdir`, and `sh` (`Include` glob expansion and `setsid -f` detached launch).
 - **Files read outside the mod folder:** `~/.config/gliff/config.toml` and `~/.ssh/config` (plus `Include` targets).
 
@@ -44,4 +47,4 @@ Launch, configure, and focus [Gliff](https://github.com/omacom/gliff) remote Hyp
 
 - `node --test test/core.test.mjs` passes all unit tests.
 - `herdr-app check ~/.config/herdr-app/mods/gliff` exits `0` with no errors or check warnings.
-- Opening `mod.open { "name": "gliff" }` or `tab.new { "name": "Gliff", "mod": "gliff" }` renders cleanly using the active theme and launches/focuses/closes `gliff` windows without freezing Herdr.
+- Opening `mod.open { "name": "gliff" }` renders cleanly using the active theme, opens/focuses/closes `gliff` windows without freezing Herdr, and creates or focuses a `Gliff` session tab under the target Herdr machine in the sidebar.

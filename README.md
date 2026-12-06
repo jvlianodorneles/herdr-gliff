@@ -5,11 +5,11 @@ A [Herdr](https://github.com/herdrdev/herdr-app) mod to launch, configure, and m
 ## Features
 
 - **Unified machine list:** Combines your Herdr machines (`hc machine ls`), Gliff's recent hosts (`~/.config/gliff/config.toml`), and `~/.ssh/config` (including `Include` files), plus quick-launch for the active Herdr space's remote machine.
+- **Per-machine session tab in Herdr:** When launching a Herdr-registered machine (such as `omarchy-hp`), the mod creates or reuses a `Gliff` space & session tab under that machine in Herdr's sidebar to track and control its native window.
 - **Native window management (Hyprland):** Lists running `gliff` windows with workspace tags, lets you **Focus** an existing window, **Close** it, or launch a **New** one.
 - **Isolated or shared sessions:** Launch with your normal `~/.config/gliff/config.toml` or toggle **Isolated** (`XDG_CONFIG_HOME` per host) so opening one host doesn't auto-reopen all previous Gliff tabs.
 - **Per-host launch options:** Remembers display mode (`Focused`, `Headless`, `Output`), video pipeline (`Auto`, `GPU`, `CPU`), clipboard sharing, release hotkey, and `--server-bin` per host.
-- **Version-aware CLI flags:** Inspects `gliff --help` and only exposes flags supported by your installed `gliff` version (e.g., `--show-local-pointer` on newer builds).
-- **Command Palette & `gliff://` link handler:** Adds `Gliff: Open remote desktop` and `Gliff: Open as tab` to the palette, and handles `gliff://user@host?headless=1&video=cpu` links clicked in terminals.
+- **Command Palette & `gliff://` link handler:** Adds `Gliff: Open remote desktop` to the palette and handles `gliff://user@host?headless=1&video=cpu` links clicked in terminals.
 
 ## Requirements
 

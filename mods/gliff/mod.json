@@ -13,13 +13,6 @@
       "args": { "name": "gliff" },
       "group": "Gliff",
       "words": "remote desktop hyprland ssh screen"
-    },
-    {
-      "title": "Gliff: Open as tab",
-      "command": "tab.new",
-      "args": { "name": "Gliff", "mod": "gliff" },
-      "group": "Gliff",
-      "words": "remote desktop panel"
     }
   ]
 }

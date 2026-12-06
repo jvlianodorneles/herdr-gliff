@@ -5,6 +5,7 @@ import {
   buildDetachedLaunchSpec,
   buildGliffArgs,
   buildHyprDispatchSpecs,
+  findGliffSessionTarget,
   isHyprDispatchOk,
   mergeMachines,
   parseGliffConfig,
@@ -292,4 +293,37 @@ test("mergeMachines deduplicates targets and orders active and running first", (
   assert.equal(merged[1].running.length, 1);
   assert.equal(merged[2].target, "ci@build.local");
   assert.equal(merged[3].target, "nas");
+});
+
+test("findGliffSessionTarget locates existing tab, prefers Gliff space, or requests new space", () => {
+  assert.deepEqual(findGliffSessionTarget([], [], null), { kind: "none" });
+  assert.deepEqual(
+    findGliffSessionTarget([{ id: "s1", name: "work", machine: "other", tabs: [{ id: "t1" }] }], [], "omarchy-hp"),
+    { kind: "create-space" },
+  );
+
+  const spacesWithOther = [
+    { id: "s1", name: "~", machine: "omarchy-hp", tabs: [{ id: "t1" }] },
+    { id: "s2", name: "Gliff", machine: "omarchy-hp", tabs: [{ id: "t2" }] },
+  ];
+  assert.deepEqual(findGliffSessionTarget(spacesWithOther, [], "omarchy-hp"), {
+    kind: "existing-space",
+    spaceId: "s2",
+  });
+
+  const spacesFallback = [{ id: "s1", name: "api", machine: "omarchy-hp", tabs: [{ id: "t1" }] }];
+  assert.deepEqual(findGliffSessionTarget(spacesFallback, [], "omarchy-hp"), {
+    kind: "existing-space",
+    spaceId: "s1",
+  });
+
+  const panesWithGliff = [
+    { pane: "p1", tab: "t1", mod: "files" },
+    { pane: "p2", tab: "t2", mod: "gliff" },
+  ];
+  assert.deepEqual(findGliffSessionTarget(spacesWithOther, panesWithGliff, "omarchy-hp"), {
+    kind: "existing-tab",
+    spaceId: "s2",
+    tabId: "t2",
+  });
 });

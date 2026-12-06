@@ -608,3 +608,31 @@ export function mergeMachines({
 
   return [...byTarget.values()].sort((a, b) => rank(a) - rank(b));
 }
+
+/**
+ * Finds an existing Gliff mod tab or space on a Herdr machine, or indicates a new space is needed.
+ */
+export function findGliffSessionTarget(allSpaces, allPanes, herdrName) {
+  if (!herdrName) return { kind: "none" };
+  const machineSpaces = (allSpaces ?? []).filter((s) => s && s.machine === herdrName);
+  if (machineSpaces.length === 0) {
+    return { kind: "create-space" };
+  }
+
+  const gliffTabs = new Set(
+    (allPanes ?? []).filter((p) => p && p.mod === "gliff").map((p) => p.tab),
+  );
+
+  for (const sp of machineSpaces) {
+    const matchTab = (sp.tabs ?? []).find((t) => gliffTabs.has(t.id));
+    if (matchTab) {
+      return { kind: "existing-tab", spaceId: sp.id, tabId: matchTab.id };
+    }
+  }
+
+  const namedGliffSpace = machineSpaces.find(
+    (s) => typeof s.name === "string" && s.name.trim().toLowerCase() === "gliff",
+  );
+  const chosen = namedGliffSpace ?? machineSpaces[0];
+  return { kind: "existing-space", spaceId: chosen.id };
+}
