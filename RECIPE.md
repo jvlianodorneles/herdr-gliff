@@ -18,7 +18,8 @@ Launch, configure, and focus [Gliff](https://github.com/omacom/gliff) remote Hyp
 ## How it behaves
 
 - **Keyboard navigation:** Typing filters the machines list in real time; `Up`/`Down` moves selection; `Enter` focuses a matching non-isolated Hyprland window or launches a new `gliff` window; `Esc` closes the dialog overlay (or blurs the input in tab mode).
-- **Non-blocking launch:** Launches `gliff` detached via `hyprctl dispatch exec -- ...` on Hyprland, or `setsid -f` through `sh -c` with positional arguments as a fallback, so Herdr's UI never blocks waiting for the window to exit.
+- **Non-blocking launch:** Launches `gliff` detached via `setsid -f` through `sh -c` with positional arguments (`$@`) and stdio redirected, so Herdr's UI never blocks waiting for the window to exit and both Lua Hyprland and classic Hyprland work identically.
+- **Hyprland window control:** Focuses and closes running `gliff` windows using `hyprctl dispatch` with Lua Hyprland syntax (`hl.dsp.focus`, `hl.dsp.window.close`) first and classic Hyprland (`focuswindow`, `closewindow`) fallback.
 - **Isolated vs shared config:** By default `gliff` shares `~/.config/gliff/config.toml` (which auto-reopens machines in `open = [...]`). Toggling `Isolated: On` sets `XDG_CONFIG_HOME=~/.cache/herdr-gliff/isolated/<slug>` so the new window opens only the chosen host.
 - **Per-host preferences:** Options are persisted in `localStorage` per target host (falling back to global defaults).
 - **Terminal links (`link.js`):** Ctrl-clicking `gliff://user@host?headless=1&video=cpu...` links inside terminals opens or focuses the matching Gliff window when `gliff` is listed in a personal layout's `link_handlers`.
@@ -28,7 +29,7 @@ Launch, configure, and focus [Gliff](https://github.com/omacom/gliff) remote Hyp
 
 - **Files:** `mods/gliff/mod.json`, `mods/gliff/main.js`, `mods/gliff/gliff.js`, `mods/gliff/core.js`, `mods/gliff/link.js`, `mods/gliff/icons/monitor.svg`, and optional `keys.json` (`ctrl-shift-g` -> `mod.open:gliff`).
 - **Herdr APIs:** `exec`, `home`, `readTextFile`, `checking`, `spaces`, `theme`, `window`, `props`, `closeOverlay`, `notify`, `nextCommand`, `localStorage`, and `gpui-kit` / `gpui-base` (`View`, `div`, `svg`, `v_flex`, `h_flex`, `InputState`, `Input`).
-- **External programs:** `gliff`, `gliff-server` (remote), `hc machine ls --json` (3s timeout), `hyprctl` (`version`, `clients -j`, `dispatch exec/focuswindow/closewindow`), `pgrep` (fallback), `mkdir`, and `sh` (`Include` glob expansion and `setsid -f` fallback).
+- **External programs:** `gliff`, `gliff-server` (remote), `hc machine ls --json` (3s timeout), `hyprctl` (`version`, `clients -j`, `dispatch` for focus/close), `pgrep` (fallback), `mkdir`, and `sh` (`Include` glob expansion and `setsid -f` detached launch).
 - **Files read outside the mod folder:** `~/.config/gliff/config.toml` and `~/.ssh/config` (plus `Include` targets).
 
 ## Watch out

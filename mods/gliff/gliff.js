@@ -4,6 +4,8 @@ import {
   DEFAULT_OPTIONS,
   buildDetachedLaunchSpec,
   buildGliffArgs,
+  buildHyprDispatchSpecs,
+  isHyprDispatchOk,
   mergeMachines,
   normalizeOptions,
   parseGliffConfig,
@@ -12,7 +14,6 @@ import {
   parsePgrepGliff,
   parseSshConfigLines,
   slugifyHost,
-  validateAddress,
 } from "./core.js";
 
 const GLOBAL_OPTS_KEY = "gliff.options.global";
@@ -158,10 +159,7 @@ export async function launchGliff(host, opts, env) {
     }
   }
 
-  const spec = buildDetachedLaunchSpec(gliffArgs, {
-    useHyprctl: Boolean(env?.hasHyprctl),
-    isolatedConfigDir,
-  });
+  const spec = buildDetachedLaunchSpec(gliffArgs, { isolatedConfigDir });
 
   const res = await exec(spec.cmd, spec.args, { timeout: 5000 });
   if (res.code !== 0) {
@@ -170,22 +168,27 @@ export async function launchGliff(host, opts, env) {
   return { args: gliffArgs, isolatedConfigDir };
 }
 
-export async function focusGliffWindow(address) {
-  const valid = validateAddress(address);
-  if (!valid) throw new Error("Invalid window address");
-  const res = await exec("hyprctl", ["dispatch", "focuswindow", `address:${valid}`], { timeout: 3000 });
-  if (res.code !== 0) {
-    throw new Error(res.stderr?.trim() || "Could not focus window");
+async function runHyprDispatch(action, address) {
+  const specs = buildHyprDispatchSpecs(action, address);
+  let lastError = `Could not ${action} window`;
+  for (const spec of specs) {
+    const res = await exec(spec.cmd, spec.args, { timeout: 3000 }).catch((e) => ({
+      code: 1,
+      stdout: "",
+      stderr: String(e?.message ?? e),
+    }));
+    if (isHyprDispatchOk(res)) return;
+    lastError = res?.stderr?.trim() || res?.stdout?.trim() || lastError;
   }
+  throw new Error(lastError);
+}
+
+export async function focusGliffWindow(address) {
+  await runHyprDispatch("focus", address);
 }
 
 export async function closeGliffWindow(address) {
-  const valid = validateAddress(address);
-  if (!valid) throw new Error("Invalid window address");
-  const res = await exec("hyprctl", ["dispatch", "closewindow", `address:${valid}`], { timeout: 3000 });
-  if (res.code !== 0) {
-    throw new Error(res.stderr?.trim() || "Could not close window");
-  }
+  await runHyprDispatch("close", address);
 }
 
 export function loadGlobalOptions() {

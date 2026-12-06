@@ -4,6 +4,8 @@ import {
   DEFAULT_OPTIONS,
   buildDetachedLaunchSpec,
   buildGliffArgs,
+  buildHyprDispatchSpecs,
+  isHyprDispatchOk,
   mergeMachines,
   parseGliffConfig,
   parseGliffHelp,
@@ -117,36 +119,53 @@ test("buildGliffArgs handles all option combinations and bare launch", () => {
   assert.throws(() => buildGliffArgs("dev@box", { displayMode: "output", output: "-evil" }, { output: true }), /Invalid output/);
 });
 
-test("buildDetachedLaunchSpec creates hyprctl and setsid specs cleanly", () => {
-  const hyprShared = buildDetachedLaunchSpec(["--headless", "user@host"], { useHyprctl: true });
-  assert.equal(hyprShared.cmd, "hyprctl");
-  assert.deepEqual(hyprShared.args, ["dispatch", "exec", "--", "'gliff' '--headless' 'user@host'"]);
-
-  const hyprIso = buildDetachedLaunchSpec(["user@host"], {
-    useHyprctl: true,
-    isolatedConfigDir: "/home/u/.cache/herdr-gliff/isolated/user_host",
-  });
-  assert.deepEqual(hyprIso.args, [
-    "dispatch",
-    "exec",
-    "--",
-    "'env' 'XDG_CONFIG_HOME=/home/u/.cache/herdr-gliff/isolated/user_host' 'gliff' 'user@host'",
+test("buildDetachedLaunchSpec creates setsid specs for shared and isolated launches", () => {
+  const shared = buildDetachedLaunchSpec(["--headless", "user@host"]);
+  assert.equal(shared.cmd, "sh");
+  assert.deepEqual(shared.args, [
+    "-c",
+    'setsid -f "$@" </dev/null >/dev/null 2>&1',
+    "sh",
+    "gliff",
+    "--headless",
+    "user@host",
   ]);
 
-  const fallback = buildDetachedLaunchSpec(["user@host"], {
-    useHyprctl: false,
-    isolatedConfigDir: "/tmp/iso",
+  const isolated = buildDetachedLaunchSpec(["user@host"], {
+    isolatedConfigDir: "/home/u/.cache/herdr-gliff/isolated/user_host",
   });
-  assert.equal(fallback.cmd, "sh");
-  assert.deepEqual(fallback.args, [
+  assert.equal(isolated.cmd, "sh");
+  assert.deepEqual(isolated.args, [
     "-c",
     'setsid -f "$@" </dev/null >/dev/null 2>&1',
     "sh",
     "env",
-    "XDG_CONFIG_HOME=/tmp/iso",
+    "XDG_CONFIG_HOME=/home/u/.cache/herdr-gliff/isolated/user_host",
     "gliff",
     "user@host",
   ]);
+});
+
+test("buildHyprDispatchSpecs builds Lua and classic Hyprland candidates and validates address", () => {
+  assert.deepEqual(buildHyprDispatchSpecs("focus", "0x1234abcd"), [
+    { cmd: "hyprctl", args: ["dispatch", 'hl.dsp.focus({ window = "address:0x1234abcd" })'] },
+    { cmd: "hyprctl", args: ["dispatch", "focuswindow", "address:0x1234abcd"] },
+  ]);
+  assert.deepEqual(buildHyprDispatchSpecs("close", "0x1234abcd"), [
+    { cmd: "hyprctl", args: ["dispatch", 'hl.dsp.window.close({ window = "address:0x1234abcd" })'] },
+    { cmd: "hyprctl", args: ["dispatch", "closewindow", "address:0x1234abcd"] },
+  ]);
+  assert.throws(() => buildHyprDispatchSpecs("focus", "bad-addr"), /Invalid window address/);
+});
+
+test("isHyprDispatchOk detects ok, empty, Lua error output, and nonzero codes", () => {
+  assert.equal(isHyprDispatchOk({ code: 0, stdout: "ok\n", stderr: "" }), true);
+  assert.equal(isHyprDispatchOk({ code: 0, stdout: "", stderr: "" }), true);
+  assert.equal(
+    isHyprDispatchOk({ code: 0, stdout: 'error: [string "..."]:1: attempt to call a nil value', stderr: "" }),
+    false,
+  );
+  assert.equal(isHyprDispatchOk({ code: 1, stdout: "", stderr: "failed" }), false);
 });
 
 test("parseGliffConfig parses machines, open, and shown", () => {

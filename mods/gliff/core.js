@@ -157,9 +157,9 @@ export function buildGliffArgs(host, opts = {}, caps = {}) {
 
 /**
  * Builds a non-blocking detached process invocation for Herdr's `exec()`,
- * using `hyprctl dispatch exec` on Hyprland or `setsid -f` as fallback.
+ * using `setsid -f` with stdio closed so Lua and classic Hyprland both behave identically.
  */
-export function buildDetachedLaunchSpec(gliffArgs, { useHyprctl = false, isolatedConfigDir = null } = {}) {
+export function buildDetachedLaunchSpec(gliffArgs, { isolatedConfigDir = null } = {}) {
   const safeArgs = Array.isArray(gliffArgs) ? gliffArgs.map(String) : [];
   if (isolatedConfigDir && hasControlChars(isolatedConfigDir)) {
     throw new Error("Invalid isolated config directory");
@@ -169,18 +169,42 @@ export function buildDetachedLaunchSpec(gliffArgs, { useHyprctl = false, isolate
     ? ["env", `XDG_CONFIG_HOME=${isolatedConfigDir}`, "gliff", ...safeArgs]
     : ["gliff", ...safeArgs];
 
-  if (useHyprctl) {
-    const quotedCmd = innerArgv.map(shellQuote).join(" ");
-    return {
-      cmd: "hyprctl",
-      args: ["dispatch", "exec", "--", quotedCmd],
-    };
-  }
-
   return {
     cmd: "sh",
     args: ["-c", 'setsid -f "$@" </dev/null >/dev/null 2>&1', "sh", ...innerArgv],
   };
+}
+
+/**
+ * Builds ordered `hyprctl dispatch` candidates for window actions:
+ * Lua Hyprland syntax (`hl.dsp.*`) first, then classic Hyprland syntax.
+ */
+export function buildHyprDispatchSpecs(action, address) {
+  const valid = validateAddress(address);
+  if (!valid) {
+    throw new Error("Invalid window address");
+  }
+  if (action === "focus") {
+    return [
+      { cmd: "hyprctl", args: ["dispatch", `hl.dsp.focus({ window = "address:${valid}" })`] },
+      { cmd: "hyprctl", args: ["dispatch", "focuswindow", `address:${valid}`] },
+    ];
+  }
+  if (action === "close") {
+    return [
+      { cmd: "hyprctl", args: ["dispatch", `hl.dsp.window.close({ window = "address:${valid}" })`] },
+      { cmd: "hyprctl", args: ["dispatch", "closewindow", `address:${valid}`] },
+    ];
+  }
+  throw new Error(`Unsupported Hyprland action: ${action}`);
+}
+
+/** Checks whether a `hyprctl dispatch` exec result succeeded without Lua/dispatcher error text. */
+export function isHyprDispatchOk(res) {
+  if (!res || res.code !== 0) return false;
+  const out = String(res.stdout ?? "").trim();
+  const err = String(res.stderr ?? "").trim();
+  return err === "" && (out === "" || out === "ok");
 }
 
 /** Strips `#` comments outside double/single quoted strings in TOML lines. */
