@@ -14,19 +14,34 @@ import {
   theme,
   window,
 } from "herdr";
-import { DEFAULT_OPTIONS, findGliffSessionTarget, normalizeOptions, validateHost } from "./core.js";
+import {
+  DEFAULT_OPTIONS,
+  buildGliffEmbedArgs,
+  findGliffSessionTarget,
+  normalizeOptions,
+  slugifyHost,
+  validateHost,
+  validateSurfaceName,
+} from "./core.js";
 import {
   clearHostOptions,
   closeGliffWindow,
   detectEnvironment,
   focusGliffWindow,
+  killPidNow,
   launchGliff,
+  launchGliffEmbed,
   listRunningInstances,
   loadAllHostOptions,
   loadGlobalOptions,
   loadMachineCatalog,
+  readEmbedPid,
+  readEmbedSocketPath,
+  readEmbedStatus,
+  resolveHerdrAppHome,
   saveGlobalOptions,
   saveHostOptions,
+  stopGliffEmbed,
 } from "./gliff.js";
 
 const ICON_MONITOR = "mods/gliff/icons/monitor.svg";
@@ -48,11 +63,26 @@ export default class GliffMod extends View {
         showLocalPointer: false,
       },
       hasHyprctl: false,
+      embedBin: null,
     };
     const p = props() ?? {};
     this.sessionHost = validateHost(p.host);
     this.sessionMachine = typeof p.machine === "string" && p.machine ? p.machine : null;
     this.sessionLabel = (typeof p.label === "string" && p.label) || this.sessionMachine || this.sessionHost;
+
+    this.nativeSurface = null;
+    this.embedSupported = false;
+    this.embedModeOverride = p.embed === false ? "external" : p.embed === true ? "embedded" : null;
+    this.embedMode = false;
+    this.embedSurfaceName =
+      validateSurfaceName(p.surface) ?? `gliff-${slugifyHost(this.sessionHost || "session")}`;
+    this.embedStatus = { state: "idle", message: "Idle" };
+    this.embedConnecting = false;
+    this.embedAppHome = null;
+    this.embedPidFile = null;
+    this.embedStatusFile = null;
+    this.embedLogFile = null;
+    this.embedLastPid = null;
 
     this.loading = !checking();
     this.refreshing = false;
@@ -60,7 +90,7 @@ export default class GliffMod extends View {
     this.instances = [];
     this.query = "";
     this.selectedIdx = 0;
-    this.showOptions = Boolean(this.sessionHost);
+    this.showOptions = Boolean(this.sessionHost && this.embedModeOverride === "external");
     this.globalOpts = loadGlobalOptions();
     this.hostOptsMap = loadAllHostOptions();
     this.statusMsg = "";
@@ -120,11 +150,23 @@ export default class GliffMod extends View {
 
     cx.timer.every(3000, (cx) => {
       if (window()?.visible === false) return;
+      if (this.sessionHost && this.embedMode) return;
       this.refreshInstances(cx);
+    });
+
+    cx.timer.every(1000, (cx) => {
+      if (window()?.visible === false) return;
+      if (this.sessionHost && this.embedMode) {
+        this.pollEmbedStatus(cx);
+      }
     });
   }
 
   close(_cx) {
+    killPidNow(this.embedLastPid);
+    if (this.embedPidFile) {
+      stopGliffEmbed(this.embedPidFile, this.embedLastPid).catch(() => {});
+    }
     this.input?.release();
     this.outputInput?.release();
     this.serverBinInput?.release();
@@ -211,9 +253,96 @@ export default class GliffMod extends View {
     this.serverBinInput.on("submit", (_e, cx) => this.activateSelection(cx));
   }
 
+  async resolveEmbedPaths() {
+    if (this.embedAppHome) return;
+    const appHome = await resolveHerdrAppHome();
+    const slug = slugifyHost(`${this.embedSurfaceName}-${this.sessionHost || "session"}`);
+    this.embedAppHome = appHome;
+    this.embedPidFile = `${appHome}/gliff-embed-${slug}.pid`;
+    this.embedStatusFile = `${appHome}/gliff-embed-${slug}.status.json`;
+    this.embedLogFile = `${appHome}/gliff-embed-${slug}.log`;
+  }
+
+  async pollEmbedStatus(cx) {
+    if (!this.embedStatusFile) return;
+    if (this.embedPidFile) {
+      this.embedLastPid = await readEmbedPid(this.embedPidFile);
+    }
+    const next = await readEmbedStatus(this.embedStatusFile);
+    if (!next) return;
+    const changed =
+      next.state !== this.embedStatus.state ||
+      next.message !== this.embedStatus.message ||
+      next.width !== this.embedStatus.width ||
+      next.height !== this.embedStatus.height ||
+      next.fps !== this.embedStatus.fps ||
+      next.video !== this.embedStatus.video;
+    if (changed) {
+      this.embedStatus = next;
+      if (next.state === "error" && next.message) {
+        this.error = next.message;
+      } else if (next.state === "connected") {
+        this.error = "";
+      }
+      cx.notify();
+    }
+  }
+
+  async connectEmbed(cx) {
+    if (!this.sessionHost || !this.embedSupported || this.embedConnecting) return;
+    this.embedConnecting = true;
+    this.error = "";
+    this.embedStatus = { state: "connecting", message: `Connecting to ${this.sessionHost}…` };
+    cx.notify();
+
+    try {
+      await this.resolveEmbedPaths();
+      await stopGliffEmbed(this.embedPidFile, this.embedLastPid);
+      this.embedLastPid = null;
+
+      const socket = await readEmbedSocketPath(this.embedAppHome);
+      const opts = this.currentOptions(this.sessionHost);
+      const args = buildGliffEmbedArgs(this.sessionHost, opts, {
+        socket,
+        surface: this.embedSurfaceName,
+        statusFile: this.embedStatusFile,
+        pidFile: this.embedPidFile,
+        logFile: this.embedLogFile,
+      });
+      await launchGliffEmbed(this.env.embedBin, args);
+      cx.timer.after(250, (cx) => this.pollEmbedStatus(cx));
+    } catch (err) {
+      this.error = String(err?.message ?? err);
+      this.embedStatus = { state: "error", message: this.error };
+    } finally {
+      this.embedConnecting = false;
+      cx.notify();
+    }
+  }
+
+  async disconnectEmbed(cx) {
+    await this.resolveEmbedPaths();
+    await stopGliffEmbed(this.embedPidFile, this.embedLastPid);
+    this.embedLastPid = null;
+    this.embedStatus = { state: "closed", message: "Disconnected" };
+    cx.notify();
+  }
+
   async bootstrap(cx) {
     try {
-      this.env = await detectEnvironment();
+      const [env, comp] = await Promise.all([
+        detectEnvironment(),
+        import("gpui-component").catch(() => null),
+      ]);
+      this.env = env;
+      this.nativeSurface = typeof comp?.native_surface === "function" ? comp.native_surface : null;
+      this.embedSupported = Boolean(this.nativeSurface && this.env.embedBin);
+      if (this.sessionHost && this.embedSupported && this.embedModeOverride !== "external") {
+        this.embedMode = true;
+        this.showOptions = false;
+      } else if (this.sessionHost && !this.embedSupported) {
+        this.showOptions = true;
+      }
       await this.loadAll();
     } catch (e) {
       this.error = String(e?.message ?? e);
@@ -221,6 +350,9 @@ export default class GliffMod extends View {
       this.loading = false;
       this.syncOptionInputs();
       cx.notify();
+      if (this.sessionHost && this.embedMode && this.embedSupported) {
+        await this.connectEmbed(cx);
+      }
     }
   }
 
@@ -332,6 +464,15 @@ export default class GliffMod extends View {
     }
 
     const entry = machineEntry ?? (validTarget ? this.machines.find((m) => m.target === validTarget) : null);
+
+    if (!this.sessionHost && validTarget && entry?.herdrName && !forceNew && !opts.isolated && this.embedSupported) {
+      const mState = machines().find((m) => m.name === entry.herdrName);
+      if (mState?.layout !== "unavailable") {
+        await this.ensureMachineGliffTab(entry.herdrName, validTarget, entry.label || entry.herdrName, cx);
+        this.closeSelf();
+        return;
+      }
+    }
 
     if (validTarget && !forceNew && !opts.isolated && this.env.hasHyprctl) {
       const match = this.instances.find((inst) => inst.host === validTarget && inst.address);
@@ -825,7 +966,128 @@ export default class GliffMod extends View {
       );
   }
 
+  renderEmbeddedSessionTab(t) {
+    const opts = this.currentOptions(this.sessionHost);
+    const isHeadless = opts.displayMode === "headless";
+    const state = this.embedStatus?.state ?? "idle";
+    const dotColor =
+      state === "connected"
+        ? t.ansi2
+        : state === "error"
+          ? t.blocked
+          : state === "connecting"
+            ? t.ansi3
+            : t.dim;
+    const dims =
+      this.embedStatus?.width && this.embedStatus?.height
+        ? `${this.embedStatus.width}x${this.embedStatus.height}`
+        : "";
+    const fps = typeof this.embedStatus?.fps === "number" ? `${this.embedStatus.fps} fps` : "";
+    const statusText = [state, dims, fps, this.embedStatus?.video].filter(Boolean).join(" · ");
+    const optionsPanel = this.renderOptionsPanel(t);
+
+    return v_flex()
+      .id("gliff-mod-embedded-session")
+      .size_full()
+      .min_h(0)
+      .bg(t.surface)
+      .text_color(t.foreground)
+      .child(
+        h_flex()
+          .h(36)
+          .px(10)
+          .gap(8)
+          .items_center()
+          .border_b_1()
+          .border_color(t.border)
+          .bg(t.raised)
+          .child(
+            h_flex()
+              .items_center()
+              .gap(6)
+              .child(svg(ICON_MONITOR).size(14).text_color(t.accent))
+              .child(div().size(7).rounded_full().bg(dotColor))
+              .child(div().text_size(12.5).font_semibold().child(this.sessionLabel))
+              .child(div().text_size(11.5).text_color(t.muted).child(statusText || "idle")),
+          )
+          .child(div().flex_1())
+          .child(
+            this.pillButton(
+              t,
+              "gliff-embed-headless",
+              isHeadless ? "Headless" : "Mirror",
+              isHeadless,
+              (_e, cx) => {
+                this.updateOption({ displayMode: isHeadless ? "focused" : "headless" }, cx);
+                cx.spawn(async (cx) => this.connectEmbed(cx));
+              },
+            ),
+          )
+          .child(
+            this.pillButton(
+              t,
+              "gliff-embed-connect",
+              state === "connected" ? "Reconnect" : "Connect",
+              false,
+              (_e, cx) => {
+                cx.spawn(async (cx) => this.connectEmbed(cx));
+              },
+            ),
+          )
+          .child(
+            this.pillButton(t, "gliff-embed-disconnect", "Disconnect", false, (_e, cx) => {
+              cx.spawn(async (cx) => this.disconnectEmbed(cx));
+            }),
+          )
+          .child(
+            this.pillButton(t, "gliff-embed-external", "External window", false, (_e, cx) => {
+              this.embedModeOverride = "external";
+              this.embedMode = false;
+              this.showOptions = true;
+              cx.spawn(async (cx) => this.disconnectEmbed(cx));
+            }),
+          )
+          .child(
+            this.pillButton(t, "gliff-embed-opts", this.showOptions ? "Hide options" : "Options", this.showOptions, (_e, cx) => {
+              this.showOptions = !this.showOptions;
+              cx.notify();
+            }),
+          )
+          .child(
+            this.pillButton(t, "gliff-embed-all", "All machines", false, () => {
+              run("mod.open", { name: "gliff" });
+            }),
+          ),
+      )
+      .when(Boolean(this.error), (el) =>
+        el.child(
+          div()
+            .px(10)
+            .py(6)
+            .bg(t.raised)
+            .border_b_1()
+            .border_color(t.blocked)
+            .text_size(11.5)
+            .text_color(t.foreground)
+            .child(this.error),
+        ),
+      )
+      .when(Boolean(optionsPanel), (el) => el.child(div().px(12).pb(10).child(optionsPanel)))
+      .child(
+        div()
+          .flex_1()
+          .w_full()
+          .min_h(0)
+          .bg(t.background)
+          .child(this.nativeSurface(this.embedSurfaceName).size_full()),
+      );
+  }
+
   renderSessionTab(t) {
+    if (this.embedMode && this.embedSupported && this.nativeSurface) {
+      return this.renderEmbeddedSessionTab(t);
+    }
+
     const matching = this.instances.filter((inst) => inst.host === this.sessionHost);
     const primaryMatch = matching.find((inst) => inst.address) ?? null;
     const isRunning = matching.length > 0;
@@ -876,6 +1138,16 @@ export default class GliffMod extends View {
               this.showOptions = !this.showOptions;
               cx.notify();
             }),
+          )
+          .when(this.embedSupported, (el) =>
+            el.child(
+              this.pillButton(t, "gliff-session-embed", "Embed in tab", false, (_e, cx) => {
+                this.embedModeOverride = "embedded";
+                this.embedMode = true;
+                this.showOptions = false;
+                cx.spawn(async (cx) => this.connectEmbed(cx));
+              }),
+            ),
           )
           .child(
             this.pillButton(t, "gliff-all-machines", "All machines", false, () => {

@@ -28,19 +28,38 @@ export async function detectEnvironment() {
       version: null,
       caps: parseGliffHelp(""),
       hasHyprctl: false,
+      embedBin: null,
     };
   }
 
-  const [whichRes, verRes, helpRes, hyprRes] = await Promise.all([
+  const embedCandidates = [
+    `${home()}/.local/bin/gliff-embed`,
+    "/home/dorneles/Projects/gliff-embed-poc/target/release/gliff-embed",
+    "/home/dorneles/Projects/gliff-embed-poc/target/debug/gliff-embed",
+  ];
+
+  const [whichRes, verRes, helpRes, hyprRes, whichEmbedRes, execProbeRes] = await Promise.all([
     exec("which", ["gliff"], { timeout: 3000 }).catch(() => null),
     exec("gliff", ["--version"], { timeout: 3000 }).catch(() => null),
     exec("gliff", ["--help"], { timeout: 3000 }).catch(() => null),
     exec("hyprctl", ["version"], { timeout: 2000 }).catch(() => null),
+    exec("which", ["gliff-embed"], { timeout: 2000 }).catch(() => null),
+    exec(
+      "sh",
+      ["-c", 'for p in "$@"; do if [ -x "$p" ]; then printf "%s" "$p"; exit 0; fi; done; exit 1', "sh", ...embedCandidates],
+      { timeout: 2000 },
+    ).catch(() => null),
   ]);
 
   const installed = Boolean(
     (whichRes && whichRes.code === 0) || (verRes && verRes.code === 0) || (helpRes && helpRes.code === 0),
   );
+  const embedBin =
+    whichEmbedRes?.code === 0 && whichEmbedRes.stdout.trim()
+      ? whichEmbedRes.stdout.trim()
+      : execProbeRes?.code === 0 && execProbeRes.stdout.trim()
+        ? execProbeRes.stdout.trim()
+        : null;
 
   return {
     platform,
@@ -48,6 +67,7 @@ export async function detectEnvironment() {
     version: verRes?.code === 0 ? verRes.stdout.trim() : null,
     caps: parseGliffHelp(helpRes?.stdout ?? ""),
     hasHyprctl: Boolean(hyprRes && hyprRes.code === 0),
+    embedBin,
   };
 }
 
@@ -243,4 +263,57 @@ export function clearHostOptions(host) {
   try {
     localStorage.setItem(HOST_OPTS_KEY, JSON.stringify(all));
   } catch {}
+}
+
+export async function resolveHerdrAppHome() {
+  const res = await exec("printenv", ["HERDR_APP_HOME"], { timeout: 2000 }).catch(() => null);
+  const val = res?.code === 0 ? res.stdout.trim() : "";
+  return val || `${home()}/.config/herdr-app`;
+}
+
+export async function readEmbedSocketPath(appHome) {
+  const raw = await readTextFile(`${appHome}/native-surface.service`).catch(() => null);
+  return raw?.trim() || `${appHome}/native-surface.sock`;
+}
+
+export async function readEmbedPid(pidFile) {
+  if (!pidFile) return null;
+  const text = await readTextFile(pidFile).catch(() => null);
+  const pid = text?.trim() ?? "";
+  return /^\d+$/.test(pid) ? pid : null;
+}
+
+export async function readEmbedStatus(statusFile) {
+  if (!statusFile) return null;
+  const raw = await readTextFile(statusFile).catch(() => null);
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+}
+
+export async function launchGliffEmbed(embedBin, args) {
+  const res = await exec(
+    "sh",
+    ["-c", 'setsid -f "$@" </dev/null >/dev/null 2>&1', "sh", embedBin, ...(args ?? [])],
+    { timeout: 5000 },
+  );
+  if (res.code !== 0) {
+    throw new Error(res.stderr?.trim() || res.stdout?.trim() || `gliff-embed launch failed (exit ${res.code})`);
+  }
+}
+
+export function killPidNow(pid) {
+  if (pid && /^\d+$/.test(String(pid))) {
+    exec("kill", [String(pid)], { timeout: 2000 }).catch(() => {});
+  }
+}
+
+export async function stopGliffEmbed(pidFile, fallbackPid = null) {
+  const pid = (await readEmbedPid(pidFile)) ?? fallbackPid;
+  if (pid && /^\d+$/.test(String(pid))) {
+    await exec("kill", [String(pid)], { timeout: 2000 }).catch(() => {});
+  }
 }

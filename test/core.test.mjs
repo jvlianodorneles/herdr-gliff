@@ -4,6 +4,7 @@ import {
   DEFAULT_OPTIONS,
   buildDetachedLaunchSpec,
   buildGliffArgs,
+  buildGliffEmbedArgs,
   buildHyprDispatchSpecs,
   findGliffSessionTarget,
   isHyprDispatchOk,
@@ -18,6 +19,7 @@ import {
   slugifyHost,
   validateAddress,
   validateHost,
+  validateSurfaceName,
 } from "../mods/gliff/core.js";
 
 test("validateHost accepts valid targets and rejects unsafe ones", () => {
@@ -326,4 +328,46 @@ test("findGliffSessionTarget locates existing tab, prefers Gliff space, or reque
     spaceId: "s2",
     tabId: "t2",
   });
+});
+
+test("validateSurfaceName and buildGliffEmbedArgs enforce safe CLI arguments", () => {
+  assert.equal(validateSurfaceName("gliff-omarchy_hp"), "gliff-omarchy_hp");
+  assert.equal(validateSurfaceName("bad/name"), null);
+  assert.equal(validateSurfaceName(""), null);
+  assert.equal(validateSurfaceName("a".repeat(64)), null);
+
+  const args = buildGliffEmbedArgs(
+    "dorneles@omarchy-hp",
+    { displayMode: "headless", clipboard: false, serverBin: "/opt/bin/gliff-server" },
+    {
+      socket: "/tmp/poc/native-surface.sock",
+      surface: "gliff-omarchy-hp",
+      statusFile: "/tmp/poc/status.json",
+      pidFile: "/tmp/poc/pid",
+      logFile: "/tmp/poc/embed.log",
+    },
+  );
+  assert.deepEqual(args, [
+    "--socket",
+    "/tmp/poc/native-surface.sock",
+    "--surface",
+    "gliff-omarchy-hp",
+    "--status-file",
+    "/tmp/poc/status.json",
+    "--pid-file",
+    "/tmp/poc/pid",
+    "--log-file",
+    "/tmp/poc/embed.log",
+    "--headless",
+    "--no-clipboard",
+    "--server-bin",
+    "/opt/bin/gliff-server",
+    "dorneles@omarchy-hp",
+  ]);
+
+  assert.throws(() => buildGliffEmbedArgs("-oProxyCommand=id"), /Invalid host target/);
+  assert.throws(
+    () => buildGliffEmbedArgs("dorneles@omarchy-hp", {}, { surface: "bad space" }),
+    /Invalid surface name/,
+  );
 });

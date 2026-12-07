@@ -30,6 +30,71 @@ export function validateHost(raw) {
   return trimmed;
 }
 
+const SURFACE_NAME_RE = /^[a-zA-Z0-9._-]+$/;
+
+/** Validates a native_surface slot name (1..=63 safe ASCII bytes, no slashes or whitespace). */
+export function validateSurfaceName(raw) {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 63 || !SURFACE_NAME_RE.test(trimmed)) return null;
+  return trimmed;
+}
+
+/** Validates CLI arguments passed to `gliff-embed` for an embedded session tab. */
+export function buildGliffEmbedArgs(host, opts = {}, paths = {}) {
+  const validHost = validateHost(host);
+  if (!validHost) {
+    throw new Error("Invalid host target");
+  }
+  const o = normalizeOptions(opts);
+  const args = [];
+
+  if (paths.socket) {
+    if (hasControlChars(paths.socket)) throw new Error("Invalid socket path");
+    args.push("--socket", String(paths.socket));
+  }
+  if (paths.surface) {
+    const surface = validateSurfaceName(paths.surface);
+    if (!surface) throw new Error("Invalid surface name");
+    args.push("--surface", surface);
+  }
+  if (paths.statusFile) {
+    if (hasControlChars(paths.statusFile)) throw new Error("Invalid status file path");
+    args.push("--status-file", String(paths.statusFile));
+  }
+  if (paths.pidFile) {
+    if (hasControlChars(paths.pidFile)) throw new Error("Invalid pid file path");
+    args.push("--pid-file", String(paths.pidFile));
+  }
+  if (paths.logFile) {
+    if (hasControlChars(paths.logFile)) throw new Error("Invalid log file path");
+    args.push("--log-file", String(paths.logFile));
+  }
+
+  if (o.displayMode === "headless") {
+    args.push("--headless");
+  } else if (o.displayMode === "output" && o.output) {
+    if (hasControlChars(o.output) || WHITESPACE_RE.test(o.output) || o.output.startsWith("-")) {
+      throw new Error("Invalid output name");
+    }
+    args.push("--output", o.output);
+  }
+
+  if (!o.clipboard) {
+    args.push("--no-clipboard");
+  }
+
+  if (o.serverBin && o.serverBin !== DEFAULT_OPTIONS.serverBin) {
+    if (hasControlChars(o.serverBin) || o.serverBin.startsWith("-")) {
+      throw new Error("Invalid server binary");
+    }
+    args.push("--server-bin", o.serverBin);
+  }
+
+  args.push(validHost);
+  return args;
+}
+
 /** Validates a Hyprland window address (e.g. "0x55a1b2c3"). */
 export function validateAddress(addr) {
   if (typeof addr !== "string") return null;
